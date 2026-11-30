@@ -100,6 +100,18 @@ def context_answer_recall(reference: str, context: str) -> float:
     return sum(1 for t in ref if t in ctx) / len(ref)
 
 
+_EMB_CACHE: Dict[tuple, list] = {}
+
+
+def _vec(text: str, embedder) -> list:
+    """Embedding for one sentence, computed once per (embedder, text)."""
+    key = (id(embedder), text)
+    if key not in _EMB_CACHE:
+        v = embedder.encode([text])[0]
+        _EMB_CACHE[key] = v.tolist() if hasattr(v, "tolist") else list(v)
+    return _EMB_CACHE[key]
+
+
 def chunk_cohesion(chunks_sentences: List[List[str]], embedder=None, max_pairs: int = 200) -> Dict[str, float]:
     """
     Given each chunk as a list of its sentences, return intra/inter mean similarity and the
@@ -108,10 +120,7 @@ def chunk_cohesion(chunks_sentences: List[List[str]], embedder=None, max_pairs: 
     """
     def sim(a: str, b: str) -> float:
         if embedder is not None:
-            va, vb = embedder.encode([a, b])
-            va = va.tolist() if hasattr(va, "tolist") else list(va)
-            vb = vb.tolist() if hasattr(vb, "tolist") else list(vb)
-            return cosine(va, vb)
+            return cosine(_vec(a, embedder), _vec(b, embedder))
         ta, tb = set(_tokens(a)), set(_tokens(b))
         return len(ta & tb) / len(ta | tb) if (ta | tb) else 0.0
 
@@ -149,10 +158,7 @@ def _embed_cos(a: str, b: str, embedder) -> float:
     if embedder is None:
         ta, tb = set(_tokens(a)), set(_tokens(b))
         return len(ta & tb) / len(ta | tb) if (ta | tb) else 0.0
-    va, vb = embedder.encode([a, b])
-    va = va.tolist() if hasattr(va, "tolist") else list(va)
-    vb = vb.tolist() if hasattr(vb, "tolist") else list(vb)
-    return cosine(va, vb)
+    return cosine(_vec(a, embedder), _vec(b, embedder))
 
 
 def faithfulness(answer: str, context: str, embedder=None, support_threshold: float = 0.5) -> float:
